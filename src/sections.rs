@@ -9,6 +9,9 @@ use rune_kit::{
 };
 use rune_kit::shell::{TabItem, TabOrientation, TabStrip}; // 标签条在 shell 模块下
 
+use rune_kit::diff::DiffView; // 文件差异视图
+use rune_kit::{Button, ButtonVariant, ControlSize, Stage, Toast, ToastEvent};
+
 use crate::{App, pair, panel, panel_wide};
 
 /// Inputs：文本、开关、滑块、分段、单选
@@ -428,7 +431,7 @@ pub fn display(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
     );
 
     // Note：结构化 Markdown 笔记，facts 区块会排成对齐的两列表
-    let note = panel_wide(
+    let note = panel(
         k,
         "Note",
         Note::new(
@@ -468,6 +471,27 @@ pub fn display(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
             .build(k),
     );
 
+    // ImageZoom：滚轮缩放、拖动平移，右上角是缩放控件
+    let picture = rune::el()
+        .key("aurora-picture") // 元素要有 key，缩放层才能找到它
+        .w_full()
+        .h_full()
+        .pixels(&a.aurora); // 裸像素直接贴上来
+    let image_zoom = panel(
+        k,
+        "ImageZoom",
+        col()
+            .w_full()
+            .h(230.0) // 舞台自己不会长高，外面必须给高度
+            .clip_soft(0.0)
+            .child(
+                Stage::new(|a: &mut App| &mut a.zoom, [640.0, 426.0], picture) // 状态、原始像素尺寸、图片元素
+                    .grows(true) // 小图会被放大到容器大小
+                    .labels("Zoom in", "Zoom out", "Fit", "Image")
+                    .build(&a.zoom, k, [332.0, 230.0]), // 舞台自己的尺寸要和外面一致
+            ),
+    );
+
     col()
         .w_full()
         .gap(16.0)
@@ -475,8 +499,8 @@ pub fn display(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
         .child(pair(list, accordion))
         .child(pair(collapsible, rolling))
         .child(table)
-        .child(note)
         .child(sortable)
+        .child(pair(image_zoom, note))
 }
 
 pub fn overlays(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -651,7 +675,7 @@ pub fn overlays(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(toast_panel)
 }
 
-pub fn feedback(_: &App, k: &Kit, _: &mut Vec<El>) -> El {
+pub fn feedback(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
     use rune_kit::{Loader, Progress, ProgressCircle, Spinner};
 
     // Spinner：五个尺寸，右上角那种活动点阵
@@ -705,7 +729,50 @@ pub fn feedback(_: &App, k: &Kit, _: &mut Vec<El>) -> El {
             .child(ProgressCircle::new(0.90).size(28.0).build(k)),
     );
 
-    col().w_full().gap(16.0).child(pair(spinner, loader)).child(pair(progress, circle))
+    // ToastStack：一个队列，按加入顺序叠着放，新的在最下面
+    let toasts = panel_wide(
+        k,
+        "ToastStack",
+        col()
+            .w_full()
+            .gap(10.0)
+            .children(a.toasts.entries().iter().map(|e| {
+                // 队列只存数据，长什么样还是由 Toast 决定
+                Toast::new(e.key.clone(), e.options.title.clone())
+                    .description(e.options.desc.clone())
+                    .icon(k, &ic::CHECK)
+                    .build(k)
+            }))
+            .child(
+                row().w_full().child(
+                    // 点一下往队列里再塞一条，能看到它排在最后
+                    Button::new("Push a toast")
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press(|a: &mut App| {
+                            a.toast_seq += 1; // 序号用来保证 key 不重复
+                            let n = a.toast_seq;
+                            a.toasts.step(ToastEvent::Shown {
+                                key: format!("note-{n}"),
+                                options: crate::ToastBody {
+                                    title: format!("Notification {n}"),
+                                    desc: "queued behind the others".into(),
+                                },
+                                secs: None,
+                                now: n as f64,
+                            });
+                        })
+                        .build(k),
+                ),
+            ),
+    );
+
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(pair(spinner, loader))
+        .child(pair(progress, circle))
+        .child(toasts)
 }
 
 pub fn rich(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
@@ -757,7 +824,26 @@ pub fn rich(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
             .build(k),
     );
 
-    col().w_full().gap(16.0).child(pair(code, md)).child(pair(bars, lines))
+    // DiffView：直接吃 FileDiff 对好的结果，行号、增删色都自己画
+    let diff = panel_wide(
+        k,
+        "DiffView",
+        col()
+            .w_full()
+            .h(220.0) // 差异视图要固定高度
+            .clip_soft(0.0)
+            .child(
+                DiffView::new(|a: &App| &a.diff, |a: &mut App| &mut a.diff) // 只读与可写两个取用口
+                    .build(a, k),
+            ),
+    );
+
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(pair(code, md))
+        .child(pair(bars, lines))
+        .child(diff)
 }
 
 pub fn shell(a: &App, k: &Kit, _: &mut Vec<El>) -> El {

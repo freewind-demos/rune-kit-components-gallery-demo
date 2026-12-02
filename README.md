@@ -12,10 +12,10 @@ Rune 是一个用 Rust 自己画界面的原生 UI 框架：布局、文字排�
 
 - **Inputs**：TextInput、Field、TextArea、Checkbox、Switch、RadioGroup、SegmentedControl、Slider、NumberField、ColorPicker、Select、Combobox、DatePicker、DateField、DateTimeField、TimeField、ShortcutRecorder
 - **Buttons**：Button 的九种变体、五档尺寸、IconButton、带快捷键提示的按钮
-- **Display**：Card、Badge、Divider、Keybind、List、Accordion、Collapsible、RollingText、Table、Note、SortableList
+- **Display**：Card、Badge、Divider、Keybind、List、Accordion、Collapsible、RollingText、Table、Note、SortableList、ImageZoom
 - **Overlays**：Popover、Tooltip、HoverCard、Menu、PopupList、Dialog、Toast
-- **Feedback**：Spinner、Loader、Progress、ProgressCircle
-- **Rich**：CodeEditor、Markdown、BarChart、LineChart
+- **Feedback**：ToastStack（另外还有 Spinner、Loader、Progress、ProgressCircle）
+- **Rich**：CodeEditor、Markdown、BarChart、LineChart、DiffView
 - **Shell**：Toolbar、Sidebar、SplitPane、TabStrip、SplitView
 
 ![Display](shots/display.png)
@@ -42,11 +42,11 @@ cargo run -- --snap display.png --scene display --scale 2 --size 1000x800
 
 首次编译要几分钟：Rune 会把 wgpu、winit、Parley 这一整套图形栈编一遍。
 
-`shots/` 里是各个分类的整页截图，都是上面这条命令生成的。窗口高度按内容给：`inputs` 有十七个组件，用 1000x1620；`display` 有九个，用 1000x1500；`shell` 四个，用 1000x900；其余用 1000x900。
+`shots/` 里是各个分类的整页截图，都是上面这条命令生成的。窗口高度按内容给：`inputs` 有十七个组件，用 1000x1620；`display` 有十一个，用 1000x1240；`shell` 四个，用 1000x900；其余用 1000x900。
 
 ```bash
 cargo run -- --snap shots/inputs.png  --scene inputs  --scale 2 --size 1000x1620 --at 1.0
-cargo run -- --snap shots/display.png --scene display --scale 2 --size 1000x1500 --at 1.0
+cargo run -- --snap shots/display.png --scene display --scale 2 --size 1000x1240 --at 1.0
 for s in buttons overlays dialog feedback rich shell; do
   cargo run -- --snap shots/$s.png --scene $s --scale 2 --size 1000x900 --at 1.0
 done
@@ -60,7 +60,9 @@ done
 
 **大部分组件不是纯展示，需要你给它状态。** 输入类组件要用 `.on_edit(|s| &mut s.field)` 把运行时的修改写回自己的模型；浮层要用 `.open(bool)` + `.on_close(...)` 自己管开关；`Table` 需要 `TableState` 加上取数据、取长度、取行 id 四组闭包。这些都放在 `App` 里，`view` 只读。
 
-**剩下没放进来的，分三种情况。** 第一种是**根本不是可见组件**：`CalendarMonth` / `MonthGrid` 是日历的数据类型（`DatePicker` 内部用它算格子），`Grip` 是一次拖拽的状态枚举，`ScrollBar` 是滚动区内部用的样式与几何，`Disclosure` / `Dismiss` / `FloatingPlacement` / `RovingFocus` 是 headless 行为层，只给键盘、关闭、定位、焦点用，自己没有外观。第二种是**需要整窗外壳**：`Page` 和 `WindowTitlebar` 围绕真实窗口的交通灯与标题栏排版，放进一张 360 点的卡片里没有意义；`SplitView` 已经收进来了，但它同样更适合当整页的根。第三种是**要真实素材或自带一整套状态机**：`ImageZoom` 要一张真图，`DiffView` 要先构造 `FileDiff`，`ToastStack` 是管理多条 toast 的队列——本 demo 用单条 `ToastRegion` 展示一条通知就够了。
+**陈列馆之外只剩两类。** 一类是根本没有外观的：`CalendarMonth` / `MonthGrid` 是日历的数据类型（`DatePicker` 内部用它算格子），`Grip` 是一次拖拽的状态枚举，`ScrollBar` 是滚动区内部用的样式与几何，`Disclosure` / `Dismiss` / `FloatingPlacement` / `RovingFocus` 是 headless 行为层，只给键盘、关闭、定位、焦点用。
+
+另一类要整扇窗口：`Page` 和 `WindowTitlebar` 围绕真实窗口的交通灯与标题栏排版，塞进一张 360 点的卡片没有意义，所以单独做了一个 [rust-rune-window-shell-demo](https://github.com/freewind-demos/rust-rune-window-shell-demo)。原先因为「要真素材」而没收进来的 `ImageZoom`、`DiffView`、`ToastStack` 这一轮都补上了：图片用自己生成的极光图（`assets/aurora.rgba`，640×426 裸 RGBA，省掉运行时解码），差异用两版 `src/app.rs` 文本现场 `FileDiff::from_texts`，通知用一个真队列（三条预置 + 一个「Push a toast」按钮）。
 
 **两块卡片并排时是等高拉伸的。** `pair()` 用默认的 `align-items: stretch`，所以左右两张卡会取较高的那张的高度。遇到内容少的组件（比如 NumberField 和 ColorPicker 并排），空出来的地方就是布局本身的样子，不是画错了。
 
@@ -229,7 +231,56 @@ SplitView::new(main)
 
 `TabStrip` 的每一格默认带关闭按钮，演示里用 `.closable(false)` 关掉；`TabItem` 的图标槽位不给 `icon(...)` 会画成一个小方块，所以每个标签都配了一个图标。`SplitView` 会自己占满父容器，放进卡片时要套一个固定高度并 `clip_soft` 的盒子。
 
-### 7. 无头截图与场景
+### 7. 素材和差异由 demo 自己造
+
+这三个组件以前被跳过，是因为它们不替你准备数据。缺的数据都能在 demo 里当场造出来：
+
+```rust
+// 图片：640x426 的裸 RGBA 直接变成 Pixels，不需要解码依赖
+aurora: Pixels::from_rgba(640, 426, include_bytes!("../assets/aurora.rgba").to_vec()),
+
+// 差异：两份文本交给 FileDiff，它自己算 hunk
+diff: DiffState::new(vec![FileDiff::from_texts("src/app.rs", OLD, NEW)]),
+```
+
+`ImageZoom` 的载体是 `Stage`：
+
+```rust
+let picture = el().key("aurora-picture").pixels(&a.aurora); // 带 key 的图片元素
+let stage = Stage::new(|a: &mut App| &mut a.zoom, [640.0, 426.0], picture)
+    .grows(true)                       // 小图放大到容器
+    .build(&a.zoom, k, [332.0, 230.0]); // 舞台自己认识的尺寸
+```
+
+`Stage` 的根元素是 `w_full().grow(1.0)`，**自己不会长高**，放在卡片里必须套一个固定高度（这里 230）并且把同一个尺寸传给 `build`，否则舞台是零高、只剩一个标题。它也不会去量真实宽度，所以外层盒子给多少，第三个参数就写多少。
+
+`DiffView` 只要一个 `DiffState`：
+
+```rust
+DiffView::new(|a: &App| &a.diff, |a: &mut App| &mut a.diff) // 读、写两个取用口
+    .build(a, k)
+```
+
+`ToastStack` 是队列，不是渲染器：`step(ToastEvent::Shown { .. })` 往里塞，渲染还得自己遍历 `entries()`，每条交给 `Toast`：
+
+```rust
+toasts.step(ToastEvent::Shown {
+    key: "build".into(),
+    options: ToastBody { title: "Build finished".into(), desc: "in 1.2s".into() },
+    secs: None, // 不自动消失
+    now: 0.0,
+});
+
+toasts.entries().iter().map(|e| {
+    Toast::new(e.key.clone(), e.options.title.clone())
+        .description(e.options.desc.clone())
+        .build(k)
+})
+```
+
+`ToastStack<O>` 的 `O` 是应用自己的通知数据；队列负责顺序、计时和去重，长什么样由 `Toast` 决定。
+
+### 8. 无头截图与场景
 
 Rune 可以在没有显示器的环境里渲染，`--scene` 用来跑预设状态：
 

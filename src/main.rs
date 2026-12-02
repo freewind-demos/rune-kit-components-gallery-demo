@@ -6,10 +6,11 @@
 mod sections; // 每个分类的样张代码放在单独文件里，保持 main 只负责外壳
 
 use rune::tok::{self, type_}; // 语义色与字号
-use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, col, row, text}; // 框架基础件
+use rune::{AppSpec, Cx, El, Pixels, ScrollSpec, TextEdit, col, row, text}; // 框架基础件
+use rune_kit::diff::{DiffState, FileDiff};
 use rune_kit::{
     ComboboxState, DateFieldState, DatePickerState, DateTimeFieldState, Hsv, Kit, NumberFieldState, PaneState,
-    ShortcutRecorderState, SortableState, TableState, TimeFieldState,
+    ShortcutRecorderState, SortableState, StageZoom, TableState, TimeFieldState, ToastEvent, ToastStack,
 }; // 主题令牌与带状态的组件
 
 /// 分类名：左边导航和截图场景共用同一份列表
@@ -27,6 +28,13 @@ pub const TAB_NOTES: [&str; 7] = [
 ];
 
 /// 应用状态：除了当前分类，还放着每个组件自己的小模型
+/// ToastStack 里一条通知的内容：标题 + 一行说明
+#[derive(Clone)]
+pub struct ToastBody {
+    pub title: String,
+    pub desc: String,
+}
+
 pub struct App {
     pub tab: usize,          // 当前选中的分类下标
     pub name: TextEdit,      // TextInput 的值
@@ -63,6 +71,11 @@ pub struct App {
     pub tabstrip: usize,                     // TabStrip 选中的是第几个标签
     pub cmd_open: bool,                      // PopupList 是否展开
     pub chosen: String,                      // PopupList 选中的命令
+    pub zoom: StageZoom,                     // ImageZoom 的缩放与平移
+    pub diff: DiffState,                     // DiffView 要显示的文件差异
+    pub toasts: ToastStack<ToastBody>,       // ToastStack 的通知队列
+    pub aurora: Pixels,                      // 生成好的示例图，给 ImageZoom 用
+    pub toast_seq: usize,                    // 手动加通知时的序号
 }
 
 impl Default for App {
@@ -98,6 +111,33 @@ impl Default for App {
             tabstrip: 0,                 // 默认选中第一个标签
             cmd_open: false,             // 命令列表默认收起
             chosen: "None".into(),       // 还没选过命令
+            zoom: StageZoom::default(),  // 图片从适配大小开始
+            // assets/aurora.rgba 是 640x426 的裸 RGBA：省掉运行时的解码依赖
+            aurora: Pixels::from_rgba(640, 426, include_bytes!("../assets/aurora.rgba").to_vec()),
+            toast_seq: 0,                // 还没手动加过
+            // DiffView 不负责算差异，先把两个版本的文本交给 FileDiff 对出来
+            diff: DiffState::new(vec![FileDiff::from_texts(
+                "src/app.rs",
+                "fn main() {\n    let window = Window::new();\n    window.run();\n}\n",
+                "fn main() {\n    let window = Window::new().title(\"Rune\");\n    window.run();\n}\n",
+            )]),
+            // 往队列里先塞三条，展示的时候就能看到叠起来的效果
+            toasts: {
+                let mut q = ToastStack::default();
+                for (key, title, desc) in [
+                    ("saved", "Changes saved", "3 files written just now"),
+                    ("sync", "Synced with remote", "Nothing to pull"),
+                    ("build", "Build finished", "in 1.2s, no warnings"),
+                ] {
+                    q.step(ToastEvent::Shown {
+                        key: key.into(),
+                        options: ToastBody { title: title.into(), desc: desc.into() },
+                        secs: None,   // None 表示不自动消失
+                        now: 0.0,
+                    });
+                }
+                q
+            },
         }
     }
 }
