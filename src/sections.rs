@@ -3,10 +3,11 @@
 use rune::{Align, El, col, row, text};
 use rune_theme_opencode::icons as ic; // 主题包里带的一套线性图标
 use rune_kit::{
-    Checkbox, ColorPicker, Combobox, ComboboxOption, DatePicker, Field, Kit, NumberField, RadioGroup,
-    RadioItem, SegmentedControl, Select, SelectAppearance, ShortcutRecorder, Slider, Switch, TextArea, TextInput,
-    TimeField,
+    Checkbox, ColorPicker, Combobox, ComboboxOption, DateField, DateTimeField, DatePicker, Field, Kit, NumberField,
+    PopupItem, PopupList, RadioGroup, RadioItem, SegmentedControl, Select, SelectAppearance, ShortcutRecorder,
+    Note, Slider, SortableItem, SortableList, Switch, TextArea, TextInput, TimeField,
 };
+use rune_kit::shell::{TabItem, TabOrientation, TabStrip}; // 标签条在 shell 模块下
 
 use crate::{App, pair, panel, panel_wide};
 
@@ -159,7 +160,27 @@ pub fn inputs(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let date = panel(k, "DatePicker", DatePicker::new(&a.date).label("Due date").build(k));
     let time = panel(k, "TimeField", TimeField::new(&a.time).label("Start time").build(k));
 
-    // 第九行：快捷键录制器横跨整行
+    // 第九行：带日历弹层的日期字段 + 日期 + 时刻合成一个字段
+    let date_field = panel(
+        k,
+        "DateField",
+        row().w_full().child(
+            DateField::new(&a.date_field)
+                .label("Ship date") // 无障碍名称
+                .build(k, layer),   // 日历弹层要进 layer
+        ),
+    );
+    let dt_field = panel(
+        k,
+        "DateTimeField",
+        row().w_full().child(
+            DateTimeField::new(&a.dt_field)
+                .label("Release at")
+                .build(k),
+        ),
+    );
+
+    // 第十行：快捷键录制器横跨整行
     let shortcut = panel_wide(
         k,
         "ShortcutRecorder",
@@ -182,6 +203,7 @@ pub fn inputs(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(pair(number, color))
         .child(pair(select, combo))
         .child(pair(date, time))
+        .child(pair(date_field, dt_field))
         .child(shortcut)
 }
 
@@ -405,6 +427,47 @@ pub fn display(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
             .h(200.0), // 表格根节点要显式高度，虚拟行才有窗口可排
     );
 
+    // Note：结构化 Markdown 笔记，facts 区块会排成对齐的两列表
+    let note = panel_wide(
+        k,
+        "Note",
+        Note::new(
+            "# Build 128\n\n```facts\nStatus: passed\nLatency: 11.9 ms\nRevision: cfa0733\n```\n",
+        )
+        .build(k),
+    );
+
+    // SortableList：按住行就能拖，拖到别的位置松手
+    let sort_lines = [
+        ("tokens", "Tokenize the buffer"),
+        ("layout", "Lay out paragraphs"),
+        ("paint", "Paint the quads"),
+        ("present", "Present the frame"),
+    ];
+    let sortable = panel_wide(
+        k,
+        "SortableList",
+        SortableList::new("render-order")
+            .label("Render order") // 无障碍名称
+            .items(sort_lines.iter().map(|(id, label)| {
+                // 每一行自己画成一条卡片：左侧一个小拖拽点，右侧是文字
+                SortableItem::new(
+                    *id,
+                    *label,
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .padding(10.0)
+                        .fill(k.c.layer_02)
+                        .radius(k.radius.sm)
+                        .child(text("::").font(k.ty.small).color(k.c.text_faint)) // 拖拽把手的示意
+                        .child(text(*label).font(k.ty.small).color(k.c.text_base)),
+                )
+            }))
+            .state(&a.sort, |a: &mut App| &mut a.sort) // 拖拽过程存在 App 里
+            .build(k),
+    );
+
     col()
         .w_full()
         .gap(16.0)
@@ -412,6 +475,8 @@ pub fn display(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
         .child(pair(list, accordion))
         .child(pair(collapsible, rolling))
         .child(table)
+        .child(note)
+        .child(sortable)
 }
 
 pub fn overlays(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -521,6 +586,40 @@ pub fn overlays(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_close(|a: &mut App| a.dialog = false)
         .build(k, layer);
 
+    // PopupList：挂在某个元素下面的候选行，键盘上下 + 回车选择
+    let cmds = [
+        PopupItem::new("build", "Build project"),
+        PopupItem::new("test", "Run tests"),
+        PopupItem::new("deploy", "Deploy to staging"),
+    ];
+    PopupList::new("commands", "cmd-anchor")
+        .open(a.cmd_open)
+        .width(240.0) // 弹层宽度
+        .items(cmds)  // 三行候选
+        .on_choose(|a: &mut App, id, _| {
+            a.chosen = id.to_string(); // 记住选中的命令
+            a.cmd_open = false;
+        })
+        .on_close(|a: &mut App| a.cmd_open = false)
+        .build(k, layer); // 直接挂进 layer，不占主布局
+    let popup_panel = panel(
+        k,
+        "PopupList",
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(
+                row().w_full().child(
+                    Button::new("Run command")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(|a: &mut App| a.cmd_open = !a.cmd_open)
+                        .build(k)
+                        .key("cmd-anchor"), // PopupList 按这个 key 定位
+                ),
+            )
+            .child(text(format!("Chosen: {}", a.chosen)).font(k.ty.small).color(k.c.text_faint)),
+    );
+
     // Toast：右上角浮出的通知，带两个动作
     let toast_panel = panel(
         k,
@@ -548,7 +647,8 @@ pub fn overlays(a: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .gap(16.0)
         .child(pair(popover, tooltip))
         .child(pair(hover, menu))
-        .child(pair(dialog_panel, toast_panel))
+        .child(pair(popup_panel, dialog_panel))
+        .child(toast_panel)
 }
 
 pub fn feedback(_: &App, k: &Kit, _: &mut Vec<El>) -> El {
@@ -660,7 +760,8 @@ pub fn rich(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
     col().w_full().gap(16.0).child(pair(code, md)).child(pair(bars, lines))
 }
 
-pub fn shell(_: &App, k: &Kit, _: &mut Vec<El>) -> El {
+pub fn shell(a: &App, k: &Kit, _: &mut Vec<El>) -> El {
+    use rune_kit::shell::{SplitView, TabItem, TabOrientation, TabStrip};
     use rune_kit::{Button, IconButton, IconButtonVariant, Sidebar, SidebarRow, SidebarSection, SplitPane, Toolbar};
 
     // Toolbar：页面顶部一条真实的应用工具条（有标题、图标和右侧按钮）
@@ -718,5 +819,68 @@ pub fn shell(_: &App, k: &Kit, _: &mut Vec<El>) -> El {
             .child(text("Drag the divider · 45 / 55").font(k.ty.small).color(k.c.text_faint)),
     );
 
-    col().w_full().gap(16.0).child(toolbar).child(pair(sidebar, pane))
+    // TabStrip：一条横向标签条，点哪个标签就选中哪个
+    const DEMO_TABS: [(&str, &str); 2] = [("design", "Design"), ("code", "Code")];
+    // TabItem 的图标槽位不给图标会画成一个空方块，所以每个标签都带一个文件图标
+    let strip = TabStrip::new("strip", TabOrientation::Horizontal)
+        .tabs(DEMO_TABS.iter().map(|(id, title)| TabItem::new(*id, *title).closable(false).icon(&ic::FILE_DOCUMENT)))
+        .active(Some(DEMO_TABS[a.tabstrip].0)) // 当前选中项
+        .on_select(|a: &mut App, id, _| {
+            // 点标签时把下标记下来
+            if let Some(i) = DEMO_TABS.iter().position(|(k, _)| *k == id) {
+                a.tabstrip = i;
+            }
+        })
+        .build(k);
+    let tab_card = panel_wide(
+        k,
+        "TabStrip",
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(strip)
+            .child(text(format!("Showing {}", DEMO_TABS[a.tabstrip].1)).font(k.ty.small).color(k.c.text_faint)),
+    );
+
+    // SplitView：带可拖侧栏的整页外壳，侧栏宽度存在 PaneState 里
+    let side_nav = col()
+        .w(180.0)
+        .h_full()
+        .padding(10.0)
+        .fill(k.c.layer_01)
+        .child(
+            Sidebar::new()
+                .header(text("Workspace").font(k.ty.small_medium).color(k.c.text_muted))
+                .section(
+                    SidebarSection::new("Files")
+                        .row(SidebarRow::new("main.rs").icon(&ic::CODE).build(k))
+                        .row(SidebarRow::new("sections.rs").icon(&ic::CODE).build(k)),
+                )
+                .build(k),
+        );
+    let split = SplitView::new(
+        col().w_full()
+            .h_full()
+            .padding(16.0)
+            .child(text("Main pane").font(k.ty.small).color(k.c.text_muted)),
+    )
+    .sidebar(&a.pane, |a: &mut App| &mut a.pane, side_nav) // 侧栏 + 它自己的宽度状态
+    .hide_sidebar_toggle() // 卡片里不要那个折叠按钮
+    .toolbar(Toolbar::new().title("Files")) // 顶部一条工具条，让外壳看起来像真的窗口
+    .titlebar_inset(0.0)
+    .frame_inset(0.0)
+    .build(k);
+    let split_card = panel_wide(
+        k,
+        "SplitView",
+        col().w_full().h(220.0).clip_soft(0.0).child(split), // 外壳要固定高度才排得下
+    );
+
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(toolbar)
+        .child(pair(sidebar, pane))
+        .child(tab_card)
+        .child(split_card)
 }

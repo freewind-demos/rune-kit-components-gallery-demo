@@ -10,13 +10,13 @@ Rune 是一个用 Rust 自己画界面的原生 UI 框架：布局、文字排�
 
 七个分类，一页一件事：
 
-- **Inputs**：TextInput、Field、TextArea、Checkbox、Switch、RadioGroup、SegmentedControl、Slider、NumberField、ColorPicker、Select、Combobox、DatePicker、TimeField、ShortcutRecorder
+- **Inputs**：TextInput、Field、TextArea、Checkbox、Switch、RadioGroup、SegmentedControl、Slider、NumberField、ColorPicker、Select、Combobox、DatePicker、DateField、DateTimeField、TimeField、ShortcutRecorder
 - **Buttons**：Button 的九种变体、五档尺寸、IconButton、带快捷键提示的按钮
-- **Display**：Card、Badge、Divider、Keybind、List、Accordion、Collapsible、RollingText、Table
-- **Overlays**：Popover、Tooltip、HoverCard、Menu、Dialog、Toast
+- **Display**：Card、Badge、Divider、Keybind、List、Accordion、Collapsible、RollingText、Table、Note、SortableList
+- **Overlays**：Popover、Tooltip、HoverCard、Menu、PopupList、Dialog、Toast
 - **Feedback**：Spinner、Loader、Progress、ProgressCircle
 - **Rich**：CodeEditor、Markdown、BarChart、LineChart
-- **Shell**：Toolbar、Sidebar、SplitPane
+- **Shell**：Toolbar、Sidebar、SplitPane、TabStrip、SplitView
 
 ![Display](shots/display.png)
 
@@ -42,13 +42,14 @@ cargo run -- --snap display.png --scene display --scale 2 --size 1000x800
 
 首次编译要几分钟：Rune 会把 wgpu、winit、Parley 这一整套图形栈编一遍。
 
-`shots/` 里是各个分类的整页截图，都是上面这条命令生成的。窗口高度按内容给：`inputs` 有十五个组件，用 1000x1250；其余用 1000x800。
+`shots/` 里是各个分类的整页截图，都是上面这条命令生成的。窗口高度按内容给：`inputs` 有十七个组件，用 1000x1620；`display` 有九个，用 1000x1500；`shell` 四个，用 1000x900；其余用 1000x900。
 
 ```bash
-for s in buttons display overlays dialog feedback rich shell; do
-  cargo run -- --snap shots/$s.png --scene $s --scale 2 --size 1000x800 --at 0.8
+cargo run -- --snap shots/inputs.png  --scene inputs  --scale 2 --size 1000x1620 --at 1.0
+cargo run -- --snap shots/display.png --scene display --scale 2 --size 1000x1500 --at 1.0
+for s in buttons overlays dialog feedback rich shell; do
+  cargo run -- --snap shots/$s.png --scene $s --scale 2 --size 1000x900 --at 1.0
 done
-cargo run -- --snap shots/inputs.png --scene inputs --scale 2 --size 1000x1250 --at 0.8
 ```
 
 `overlays` 场景会同时打开 Popover、Tooltip、HoverCard 和 Menu，一次看清浮层的层次；`dialog` 场景只开对话框，方便单独看它。
@@ -59,7 +60,7 @@ cargo run -- --snap shots/inputs.png --scene inputs --scale 2 --size 1000x1250 -
 
 **大部分组件不是纯展示，需要你给它状态。** 输入类组件要用 `.on_edit(|s| &mut s.field)` 把运行时的修改写回自己的模型；浮层要用 `.open(bool)` + `.on_close(...)` 自己管开关；`Table` 需要 `TableState` 加上取数据、取长度、取行 id 四组闭包。这些都放在 `App` 里，`view` 只读。
 
-**有些组件本 demo 没收录。** DateField / CalendarMonth / MonthGrid、DateTimeField、PopupList、ToastStack、Page、WindowTitlebar、ScrollBar、TabStrip、SplitView、SidebarHeader、Note、diff、ImageZoom、Grip、SortableList 系列，以及 headless 行为层（Disclosure、Dismiss、FloatingPlacement、RovingFocus）——它们要么依赖更完整的应用外壳，要么只是行为层没有可见外观，硬塞进陈列馆反而看不清。上面七个分类里的组件都是能独立摆出来、一眼看懂的那部分。
+**剩下没放进来的，分三种情况。** 第一种是**根本不是可见组件**：`CalendarMonth` / `MonthGrid` 是日历的数据类型（`DatePicker` 内部用它算格子），`Grip` 是一次拖拽的状态枚举，`ScrollBar` 是滚动区内部用的样式与几何，`Disclosure` / `Dismiss` / `FloatingPlacement` / `RovingFocus` 是 headless 行为层，只给键盘、关闭、定位、焦点用，自己没有外观。第二种是**需要整窗外壳**：`Page` 和 `WindowTitlebar` 围绕真实窗口的交通灯与标题栏排版，放进一张 360 点的卡片里没有意义；`SplitView` 已经收进来了，但它同样更适合当整页的根。第三种是**要真实素材或自带一整套状态机**：`ImageZoom` 要一张真图，`DiffView` 要先构造 `FileDiff`，`ToastStack` 是管理多条 toast 的队列——本 demo 用单条 `ToastRegion` 展示一条通知就够了。
 
 **两块卡片并排时是等高拉伸的。** `pair()` 用默认的 `align-items: stretch`，所以左右两张卡会取较高的那张的高度。遇到内容少的组件（比如 NumberField 和 ColorPicker 并排），空出来的地方就是布局本身的样子，不是画错了。
 
@@ -188,7 +189,47 @@ Table::new(
 
 `CodeEditor` 同理，`rows(n)` 或固定高度二选一。这是 Rune 里所有「带视口」的组件的共性：卡片高度不会自动撑开它。
 
-### 6. 无头截图与场景
+### 6. 需要外部状态的几件
+
+后加的这几个组件都不是「给了值就能画」，各自要一份状态或一个锚点：
+
+```rust
+// 日期字段：值存在 DateFieldState 里，日历弹层要进 layer
+DateField::new(&a.date_field).label("Ship date").build(k, layer)
+DateTimeField::new(&a.dt_field).label("Release at").build(k)  // 日期 + 时刻
+
+// 排序列表：App 里放一个 SortableState 管拖拽，每一行自己画成卡片
+SortableList::new("render-order")
+    .label("Render order")
+    .items(items)                                  // SortableItem::new(id, label, content)
+    .state(&a.sort, |a: &mut App| &mut a.sort)     // 拖拽过程写在这个状态里
+    .build(k)
+
+// 候选列表：挂在某个 key 的元素下面
+PopupList::new("commands", "cmd-anchor")
+    .open(a.cmd_open)
+    .items([PopupItem::new("build", "Build project")])
+    .on_choose(|a: &mut App, id, _| { a.chosen = id.into(); a.cmd_open = false; })
+    .on_close(|a: &mut App| a.cmd_open = false)
+    .build(k, layer);                              // 直接挂到 layer，不占主布局
+
+// 标签条：选中的 id 由你维护
+TabStrip::new("strip", TabOrientation::Horizontal)
+    .tabs([TabItem::new("design", "Design").closable(false)])  // 不给 icon 会画成空方块
+    .active(Some("design"))
+    .on_select(|a: &mut App, id, _| { /* 记下 id */ })
+    .build(k)
+
+// 整页外壳：侧栏是一个 PaneState，拖动时它会改自己的宽度
+SplitView::new(main)
+    .sidebar(&a.pane, |a: &mut App| &mut a.pane, sidebar)
+    .hide_sidebar_toggle()
+    .build(k)
+```
+
+`TabStrip` 的每一格默认带关闭按钮，演示里用 `.closable(false)` 关掉；`TabItem` 的图标槽位不给 `icon(...)` 会画成一个小方块，所以每个标签都配了一个图标。`SplitView` 会自己占满父容器，放进卡片时要套一个固定高度并 `clip_soft` 的盒子。
+
+### 7. 无头截图与场景
 
 Rune 可以在没有显示器的环境里渲染，`--scene` 用来跑预设状态：
 

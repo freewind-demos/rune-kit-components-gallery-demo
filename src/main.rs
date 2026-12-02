@@ -7,7 +7,10 @@ mod sections; // 每个分类的样张代码放在单独文件里，保持 main 
 
 use rune::tok::{self, type_}; // 语义色与字号
 use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, col, row, text}; // 框架基础件
-use rune_kit::{ComboboxState, DatePickerState, Hsv, Kit, NumberFieldState, ShortcutRecorderState, TableState, TimeFieldState}; // 主题令牌与带状态的组件
+use rune_kit::{
+    ComboboxState, DateFieldState, DatePickerState, DateTimeFieldState, Hsv, Kit, NumberFieldState, PaneState,
+    ShortcutRecorderState, SortableState, TableState, TimeFieldState,
+}; // 主题令牌与带状态的组件
 
 /// 分类名：左边导航和截图场景共用同一份列表
 pub const TABS: [&str; 7] = ["Inputs", "Buttons", "Display", "Overlays", "Feedback", "Rich", "Shell"];
@@ -53,6 +56,13 @@ pub struct App {
     pub menu: bool,                          // Menu 是否展开
     pub dialog: bool,                        // Dialog 是否打开
     pub toast: bool,                         // Toast 是否在屏幕上
+    pub date_field: DateFieldState,          // DateField 的年月日
+    pub dt_field: DateTimeFieldState,        // DateTimeField 的日期 + 时刻
+    pub sort: SortableState,                 // SortableList 的拖拽过程
+    pub pane: PaneState,                     // SplitView 侧栏宽度
+    pub tabstrip: usize,                     // TabStrip 选中的是第几个标签
+    pub cmd_open: bool,                      // PopupList 是否展开
+    pub chosen: String,                      // PopupList 选中的命令
 }
 
 impl Default for App {
@@ -81,6 +91,13 @@ impl Default for App {
             collapse: true,   // 折叠面板默认展开
             table: TableState::default(), // 表格状态
             pop: false, tip: false, hover: false, menu: false, dialog: false, toast: false, // 浮层默认都关着
+            date_field: DateFieldState::new(None), // 日期字段默认空
+            dt_field: DateTimeFieldState::new(None), // 日期时间字段默认空
+            sort: SortableState::new(),  // 排序列表处于静止状态
+            pane: PaneState::new(180.0), // 侧栏默认 180 宽
+            tabstrip: 0,                 // 默认选中第一个标签
+            cmd_open: false,             // 命令列表默认收起
+            chosen: "None".into(),       // 还没选过命令
         }
     }
 }
